@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
+### Added
+
+- Automatic updates: the app checks the latest GitHub release at start and every six hours, verifies the
+  SHA-256 of the download, replaces itself, restarts and shows the release notes. Turn it off with
+  **Update automatically** in the menu.
+- Middle click on the strip or the notification-area icon refreshes the usage right away.
+
 ## [1.0.0] - 2026-11-26
 
 First public release.
@@ -24,5 +33,6 @@ First public release.
 - `--demo` mode with made-up data.
 - Migration of settings, autostart and history from the earlier private build ("ClaudeUsage").
 
-[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/klsbecker/claude-monitor/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/klsbecker/claude-monitor/releases/tag/v1.0.0

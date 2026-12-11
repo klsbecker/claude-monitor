@@ -72,6 +72,7 @@ running a newer `.exe` replaces the running one.</sub>
 | Hover the strip (or icon) | Card with numbers, reset times and charts |
 | Hover a chart | Exact time and value under the cursor |
 | Click (left or right) | Menu with details and every option |
+| Middle click | Refreshes the numbers right away |
 
 The strip reads `42% • 18%`: session first, week second. A `!` means the last read failed (hover for the
 reason) and `…` means it is still loading.

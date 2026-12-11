@@ -75,6 +75,7 @@ Abrir um `.exe` mais novo substitui o que está rodando.</sub>
 | Passar o mouse na faixa (ou no ícone) | Card com números, horários de reset e gráficos |
 | Passar o mouse num gráfico | Horário e valor exatos sob o cursor |
 | Clicar (esquerdo ou direito) | Menu com detalhes e todas as opções |
+| Clicar com o botão do meio | Atualiza os valores na hora |
 
 A faixa mostra `42% • 18%`: primeiro a sessão, depois a semana. Um `!` quer dizer que a última leitura falhou
 (passe o mouse para ver o motivo). `…` quer dizer que ainda está carregando.

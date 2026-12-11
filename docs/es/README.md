@@ -75,6 +75,7 @@ abrir un `.exe` más nuevo reemplaza el que está en ejecución.</sub>
 | Pasar el ratón por la franja (o el icono) | Tarjeta con números, horas de reinicio y gráficos |
 | Pasar el ratón por un gráfico | Hora y valor exactos bajo el cursor |
 | Hacer clic (izquierdo o derecho) | Menú con detalles y todas las opciones |
+| Clic con el botón central | Actualiza los valores al instante |
 
 La franja muestra `42% • 18%`: primero la sesión, después la semana. Un `!` significa que la última lectura
 falló (pasa el ratón para ver el motivo). `…` significa que todavía está cargando.

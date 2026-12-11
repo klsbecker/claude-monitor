@@ -24,6 +24,7 @@ mod registry;
 mod settings;
 mod time;
 mod tray;
+mod update;
 mod util;
 
 /// Command line: `--demo` shows made-up data; `--offset <px>` moves the strip further from the notification area.

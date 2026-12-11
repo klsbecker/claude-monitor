@@ -39,6 +39,7 @@ const CMD_COLOR_CLAUDE: usize = 10;
 const CMD_COLOR_CUSTOM: usize = 11;
 const CMD_ABOUT: usize = 12;
 const CMD_COLOR_PRESET: usize = 13;
+const CMD_AUTO_UPDATE: usize = 14;
 const CMD_POS_LEFT: usize = 20;
 const CMD_POS_RIGHT: usize = 21;
 const CMD_POS_FIRST: usize = 22;
@@ -254,6 +255,7 @@ pub fn show() {
         }
         append(menu, MF_STRING, CMD_LOGIN, t.menu_sign_in);
         append(menu, checked(autostart_enabled()), CMD_AUTOSTART, t.menu_autostart);
+        append(menu, checked(settings.auto_update), CMD_AUTO_UPDATE, t.menu_auto_update);
         append(menu, MF_STRING, CMD_CLEAR, t.menu_clear_history);
         let about = fill(t.menu_about, &[("version", concat!("v", env!("CARGO_PKG_VERSION")))]);
         append(menu, MF_STRING, CMD_ABOUT, &about);
@@ -339,6 +341,7 @@ fn run(cmd: usize, main: HWND, wake: &Sender<()>, folders: &[PathBuf]) {
         CMD_LOGIN => crate::login::offer(main),
         CMD_BACKGROUND => change_settings(|s| s.background = !s.background),
         CMD_TRAY_ICON => change_settings(|s| s.tray_icon = !s.tray_icon),
+        CMD_AUTO_UPDATE => change_settings(|s| s.auto_update = !s.auto_update),
         CMD_RED_ICON => change_settings(|s| s.red_icon = !s.red_icon),
         CMD_COLOR_TASKBAR => change_settings(|s| s.icon_color = IconColor::Taskbar),
         CMD_COLOR_CLAUDE => change_settings(|s| s.icon_color = IconColor::Claude),

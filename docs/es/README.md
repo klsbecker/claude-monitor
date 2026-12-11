@@ -57,7 +57,9 @@ winget install KlsBecker.ClaudeMonitor
 ClaudeMonitor
 ```
 
-Después haz clic en la franja y marca **Iniciar con Windows**. Para actualizar: `winget upgrade KlsBecker.ClaudeMonitor`.
+Después haz clic en la franja y marca **Iniciar con Windows**. Claude Monitor se actualiza solo: consulta la
+última release de GitHub cada pocas horas, verifica el SHA-256 de la descarga, se reinicia y muestra las notas de la versión.
+Desactívalo en **Actualizar automáticamente** en el menú; `winget upgrade KlsBecker.ClaudeMonitor` también funciona.
 
 <sub>El paquete de winget está disponible cuando sea aceptado en [winget-pkgs](https://github.com/microsoft/winget-pkgs).
 Mientras tanto, o sin winget, descarga `ClaudeMonitor.exe` de la

@@ -36,7 +36,7 @@ use crate::poll::{self, Shared};
 use crate::settings::{IconColor, Settings};
 use crate::time::{hm, now_unix, parse_iso_unix, when};
 use crate::util::log;
-use crate::{legacy, menu, tray};
+use crate::{legacy, menu, tray, update};
 
 pub const WM_APP_DATA: u32 = WM_APP + 1;
 pub const WM_APP_QUIT: u32 = WM_APP + 2;
@@ -642,6 +642,7 @@ pub fn run(demo: bool, offset: i32) {
         });
         let main_raw = main.0 as isize;
         std::thread::spawn(move || poll::run(shared, main_raw, demo, wake_rx));
+        update::start(demo);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         SetTimer(Some(main), TICK_TIMER, 1000, None);
         let mut msg = MSG::default();

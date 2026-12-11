@@ -54,7 +54,9 @@ winget install KlsBecker.ClaudeMonitor
 ClaudeMonitor
 ```
 
-Then click the strip and tick **Start with Windows**. To update: `winget upgrade KlsBecker.ClaudeMonitor`.
+Then click the strip and tick **Start with Windows**. Claude Monitor updates itself: it checks the
+latest GitHub release every few hours, verifies the download's SHA-256, restarts and shows the release notes.
+Turn it off with **Update automatically** in the menu; `winget upgrade KlsBecker.ClaudeMonitor` also works.
 
 <sub>The winget package is available once it is accepted in [winget-pkgs](https://github.com/microsoft/winget-pkgs).
 Until then, or without winget, download `ClaudeMonitor.exe` from the
@@ -72,6 +74,7 @@ running a newer `.exe` replaces the running one.</sub>
 | Hover the strip (or icon) | Card with numbers, reset times and charts |
 | Hover a chart | Exact time and value under the cursor |
 | Click (left or right) | Menu with details and every option |
+| Middle click | Refreshes the numbers right away |
 
 The strip reads `42% • 18%`: session first, week second. A `!` means the last read failed (hover for the
 reason) and `…` means it is still loading.

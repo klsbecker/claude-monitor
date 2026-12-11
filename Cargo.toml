@@ -1,6 +1,6 @@
 [package]
 name = "claude-monitor"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.90"
 description = "Claude plan usage (session and week) on the Windows taskbar"
@@ -27,6 +27,7 @@ features = [
   "Win32_Graphics_Gdi",
   "Win32_Networking_WinHttp",
   "Win32_Security",
+  "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",

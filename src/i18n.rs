@@ -120,6 +120,7 @@ pub struct Strings {
     pub login_install: &'static str,
     pub login_sign_in: &'static str,
     pub clear_history_confirm: &'static str,
+    pub whats_new_title: &'static str,
 
     // Menu.
     pub menu_web: &'static str,
@@ -161,6 +162,7 @@ pub struct Strings {
     pub language_auto: &'static str,
     pub menu_sign_in: &'static str,
     pub menu_autostart: &'static str,
+    pub menu_auto_update: &'static str,
     pub menu_clear_history: &'static str,
     pub menu_about: &'static str,
     pub menu_quit: &'static str,
@@ -204,6 +206,7 @@ pub static EN: Strings = Strings {
     login_sign_in: "Claude Monitor reads your usage through the Claude Code sign-in, which is not active.\n\n\
                     Sign in now? PowerShell opens the Claude Code sign-in in your browser.",
     clear_history_confirm: "Delete all the usage history saved by Claude Monitor? The charts start again empty.",
+    whats_new_title: "Claude Monitor {version} installed: what's new",
 
     menu_web: "View usage on claude.ai",
     menu_refresh: "Refresh now",
@@ -244,6 +247,7 @@ pub static EN: Strings = Strings {
     language_auto: "Automatic (Windows)",
     menu_sign_in: "Sign in to Claude Code…",
     menu_autostart: "Start with Windows",
+    menu_auto_update: "Update automatically",
     menu_clear_history: "Delete usage history…",
     menu_about: "About Claude Monitor {version}",
     menu_quit: "Quit",
@@ -287,6 +291,7 @@ pub static PT: Strings = Strings {
     login_sign_in: "O Claude Monitor lê o seu uso pelo login do Claude Code, que não está ativo.\n\n\
                     Entrar na sua conta agora? Vai abrir o PowerShell com o login do Claude Code no navegador.",
     clear_history_confirm: "Apagar todo o histórico de uso guardado pelo Claude Monitor? Os gráficos recomeçam vazios.",
+    whats_new_title: "Claude Monitor {version} instalado: novidades",
 
     menu_web: "Ver uso no claude.ai",
     menu_refresh: "Atualizar agora",
@@ -327,6 +332,7 @@ pub static PT: Strings = Strings {
     language_auto: "Automático (Windows)",
     menu_sign_in: "Entrar no Claude Code…",
     menu_autostart: "Iniciar com o Windows",
+    menu_auto_update: "Atualizar automaticamente",
     menu_clear_history: "Apagar histórico de uso…",
     menu_about: "Sobre o Claude Monitor {version}",
     menu_quit: "Sair",
@@ -370,6 +376,7 @@ pub static ES: Strings = Strings {
     login_sign_in: "Claude Monitor lee tu uso a través de la sesión de Claude Code, que no está activa.\n\n\
                     ¿Iniciar sesión ahora? Se abrirá PowerShell con el inicio de sesión de Claude Code en el navegador.",
     clear_history_confirm: "¿Borrar todo el historial de uso guardado por Claude Monitor? Los gráficos vuelven a empezar vacíos.",
+    whats_new_title: "Claude Monitor {version} instalado: novedades",
 
     menu_web: "Ver uso en claude.ai",
     menu_refresh: "Actualizar ahora",
@@ -410,6 +417,7 @@ pub static ES: Strings = Strings {
     language_auto: "Automático (Windows)",
     menu_sign_in: "Iniciar sesión en Claude Code…",
     menu_autostart: "Iniciar con Windows",
+    menu_auto_update: "Actualizar automáticamente",
     menu_clear_history: "Borrar historial de uso…",
     menu_about: "Acerca de Claude Monitor {version}",
     menu_quit: "Salir",

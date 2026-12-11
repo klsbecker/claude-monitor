@@ -72,6 +72,7 @@ pub struct Settings {
     pub offset_x: i32,
     pub offset_y: i32,
     pub red_icon: bool,
+    pub auto_update: bool,
     pub icon_color: IconColor,
     /// `None` follows the Windows display language.
     pub language: Option<Lang>,
@@ -107,6 +108,7 @@ impl Settings {
             offset_x: get("OffsetX").map_or(0, |v| (v as i32).clamp(0, POSITION_MAX)),
             offset_y: get("OffsetY").map_or(0, |v| (v as i32).clamp(-HEIGHT_MAX, HEIGHT_MAX)),
             red_icon: get("RedIcon").is_some_and(|v| v != 0),
+            auto_update: get("AutoUpdate").is_none_or(|v| v != 0),
             icon_color: get("IconColor").map_or(IconColor::Taskbar, IconColor::decode),
             language: get("Language").and_then(Lang::from_code),
             config_dir: read_string(key, "ConfigDir").filter(|d| !d.is_empty()).map(PathBuf::from),
@@ -122,6 +124,7 @@ impl Settings {
         set("OffsetX", self.offset_x as u32);
         set("OffsetY", self.offset_y as u32);
         set("RedIcon", self.red_icon as u32);
+        set("AutoUpdate", self.auto_update as u32);
         set("IconColor", self.icon_color.encode());
         set("Language", self.language.map_or(0, Lang::code));
         write_string(SETTINGS_KEY, "ConfigDir", self.config_dir.as_ref().map(|d| d.to_string_lossy()).as_deref());
@@ -136,6 +139,7 @@ impl Settings {
     /// Makes the settings that other threads and modules read globally take effect.
     pub fn apply(&self) {
         INTERVAL_MIN.store(self.interval, Ordering::Relaxed);
+        crate::update::AUTO_UPDATE.store(self.auto_update, Ordering::Relaxed);
         i18n::set_lang(self.language.unwrap_or_else(Lang::system));
         api::set_config_dir(self.config_dir.clone());
     }

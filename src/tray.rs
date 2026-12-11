@@ -172,6 +172,7 @@ impl App {
         const NIN_POPUPOPEN: u32 = 0x406;
         const NIN_POPUPCLOSE: u32 = 0x407;
         const WM_CONTEXTMENU: u32 = 0x7B;
+        const WM_MBUTTONUP: u32 = 0x208;
         let (event, id) = ((lp.0 & 0xFFFF) as u32, ((lp.0 >> 16) & 0xFFFF) as u32);
         match event {
             NIN_POPUPOPEN => {
@@ -184,6 +185,10 @@ impl App {
             }
             NIN_POPUPCLOSE => {
                 self.tray_hovering = false;
+                false
+            }
+            WM_MBUTTONUP => {
+                let _ = self.wake.send(());
                 false
             }
             NIN_SELECT | NIN_KEYSELECT | WM_CONTEXTMENU => true,

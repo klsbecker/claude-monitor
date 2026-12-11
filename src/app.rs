@@ -20,8 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, EnumChildWindows, FindWindowExW, FindWindowW,
     GetClassNameW, GetClientRect, GetCursorPos, GetMessageW, GetParent, GetWindowRect, HICON, IDC_ARROW, IsWindow,
     IsWindowVisible, LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_LBUTTONUP, WM_MBUTTONUP,
+    WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -35,7 +36,7 @@ use crate::poll::{self, Shared};
 use crate::settings::{IconColor, Settings};
 use crate::time::{hm, now_unix, parse_iso_unix, when};
 use crate::util::log;
-use crate::{legacy, menu, tray};
+use crate::{legacy, menu, tray, update};
 
 pub const WM_APP_DATA: u32 = WM_APP + 1;
 pub const WM_APP_QUIT: u32 = WM_APP + 2;
@@ -524,6 +525,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Action::Handled
             }
             WM_LBUTTONUP | WM_RBUTTONUP => Action::Menu,
+            WM_MBUTTONUP => {
+                let _ = app.wake.send(());
+                Action::Handled
+            }
             _ => Action::Default,
         }
     });
@@ -637,6 +642,7 @@ pub fn run(demo: bool, offset: i32) {
         });
         let main_raw = main.0 as isize;
         std::thread::spawn(move || poll::run(shared, main_raw, demo, wake_rx));
+        update::start(demo);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         SetTimer(Some(main), TICK_TIMER, 1000, None);
         let mut msg = MSG::default();

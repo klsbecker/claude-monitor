@@ -17,6 +17,7 @@ use crate::chart::{self, Forecast};
 use crate::gfx::{Font, ORANGE, Surface, glyph, level_color, light_taskbar, low_color, theme};
 use crate::history::Sample;
 use crate::i18n::{fill, tr};
+use crate::popup;
 use crate::time::{day_month, hm, now_unix, parse_iso_unix, unix_to_local, weekday, when};
 use crate::util::log;
 
@@ -44,6 +45,10 @@ fn inside(r: &RECT, p: POINT) -> bool {
 
 impl App {
     pub fn show_card(&mut self) {
+        // It would cover the menu, which opens at the same place.
+        if popup::is_open() {
+            return;
+        }
         unsafe {
             if self.card.is_invalid() || !IsWindow(Some(self.card)).as_bool() {
                 match CreateWindowExW(

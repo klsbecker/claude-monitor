@@ -13,9 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_TOPMOST, MA_NOACTIVATE, MSG,
-    PostQuitMessage, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer, SetWindowPos,
-    TranslateMessage, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONUP, WM_TIMER, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    PostQuitMessage, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
+    SetWindowPos, ShowWindow, TranslateMessage, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONUP,
+    WM_TIMER, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -229,8 +229,34 @@ thread_local! {
     static DISMISSED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
+/// Whether the menu is on screen.
+pub fn is_open() -> bool {
+    TRACKER.with(|c| c.try_borrow().map_or(true, |t| t.as_ref().is_some_and(|t| !t.done)))
+}
+
+/// Hands input to the menu, unless it was dismissed.
+fn with_open(f: impl FnOnce(&mut Tracker)) {
+    with_tracker(|t| {
+        if !t.done {
+            f(t)
+        }
+    });
+}
+
 fn with_tracker<R>(f: impl FnOnce(&mut Tracker) -> R) -> Option<R> {
     TRACKER.with(|c| c.try_borrow_mut().ok().and_then(|mut t| t.as_mut().map(f)))
+}
+
+/// Where the entry `index` of `old` is in `new`: rows come and go with new data, and labels change with the
+/// settings and the language.
+fn same_entry(old: &[Item], index: usize, new: &[Item]) -> Option<usize> {
+    let Some(Item::Entry(entry)) = old.get(index) else { return None };
+    let by_label = new.iter().position(|i| matches!(i, Item::Entry(e) if e.label == entry.label));
+    by_label.or_else(|| {
+        let nth = old[..index].iter().filter(|i| matches!(i, Item::Entry(_))).count();
+        let (at, item) = new.iter().enumerate().filter(|(_, i)| matches!(i, Item::Entry(_))).nth(nth)?;
+        matches!(item, Item::Entry(e) if e.id == entry.id && e.sub.is_empty() == entry.sub.is_empty()).then_some(at)
+    })
 }
 
 impl Tracker {
@@ -417,6 +443,12 @@ impl Tracker {
 
     fn dismiss(&mut self) {
         self.done = true;
+        // A dialog opened by a message handled in the menu's loop would keep `track` from closing them.
+        for level in &self.levels {
+            unsafe {
+                let _ = ShowWindow(level.hwnd, SW_HIDE);
+            }
+        }
         DISMISSED.set(Some(Instant::now()));
     }
 
@@ -496,12 +528,15 @@ impl Tracker {
             let top = keep_inside(top, h, work.top, work.bottom);
             level.panel = RECT { left, top, right: left + w, bottom: top + h };
             level.rows = rows;
-            level.items = items;
-            level.hot = level.hot.filter(|&h| level.items.get(h).is_some_and(Item::selectable));
+            let old = std::mem::replace(&mut level.items, items);
+            level.hot = level.hot.and_then(|h| same_entry(&old, h, &level.items)).filter(|&h| level.items[h].selectable());
             self.draw(i);
-            next = self.levels.get(i + 1).and_then(|child| match self.levels[i].items.get(child.from) {
-                Some(Item::Entry(e)) if e.enabled && !e.sub.is_empty() => Some(e.sub.clone()),
-                _ => None,
+            next = self.levels.get(i + 1).and_then(|c| same_entry(&old, c.from, &self.levels[i].items)).and_then(|from| {
+                self.levels[i + 1].from = from;
+                match &self.levels[i].items[from] {
+                    Item::Entry(e) if e.enabled && !e.sub.is_empty() => Some(e.sub.clone()),
+                    _ => None,
+                }
             });
         }
     }
@@ -647,23 +682,23 @@ impl Tracker {
 pub unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER => {
-            with_tracker(Tracker::poll);
+            with_open(Tracker::poll);
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
-            with_tracker(|t| t.click(hwnd));
+            with_open(|t| t.click(hwnd));
         }
         WM_KEYDOWN => {
-            with_tracker(|t| t.key(wp.0 as u16));
+            with_open(|t| t.key(wp.0 as u16));
         }
         WM_CHAR => {
             if let Some(c) = char::from_u32(wp.0 as u32).filter(|c| c.is_alphanumeric()) {
-                with_tracker(|t| t.letter(c));
+                with_open(|t| t.letter(c));
             }
         }
         // The keyboard focus stays on the root panel.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_ACTIVATE if wp.0 & 0xFFFF == 0 => {
-            with_tracker(Tracker::dismiss);
+            with_open(Tracker::dismiss);
         }
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
@@ -766,6 +801,20 @@ mod tests {
         assert_eq!(step(&items, Some(1), -1), Some(4));
         assert_eq!(step(&[Item::Separator], None, 1), None);
         assert_eq!(step(&[], None, 1), None);
+    }
+
+    #[test]
+    fn entries_are_found_again_after_a_rebuild() {
+        let old = items();
+        let mut new = items();
+        new.insert(0, Item::Note("error".into()));
+        assert_eq!(same_entry(&old, 4, &new), Some(5));
+        // Another language: same place among the entries.
+        new[2] = Entry::new(1, Icon::None, "Atualizar").into();
+        assert_eq!(same_entry(&old, 1, &new), Some(2));
+        new.truncate(5);
+        assert_eq!(same_entry(&old, 4, &new), None);
+        assert_eq!(same_entry(&old, 0, &new), None);
     }
 
     #[test]

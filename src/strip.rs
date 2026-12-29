@@ -1,10 +1,11 @@
 //! The widgets inside the taskbar: one strip with every limit, or one per limit, at either end of the taskbar.
 
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
@@ -50,6 +51,8 @@ const TASKBAR_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Ex
 const DRAG_START: i32 = 4;
 /// How often the width of Windows' own Widgets button is looked up again (it changes with the weather).
 const WIDGETS_EVERY: Duration = Duration::from_secs(20);
+/// The right edge of that button in the taskbar, 0 when there is none.
+static WIDGETS_RIGHT: AtomicI32 = AtomicI32::new(0);
 
 /// One element of a strip's content, after the icon.
 #[derive(Clone, PartialEq)]
@@ -148,10 +151,14 @@ fn avoid(taken: &[(i32, i32)], mut left: i32, width: i32, gap: i32, side: Side) 
 }
 
 /// The end of the taskbar a strip dropped at `x` belongs to and its distance from it: the nearest one, as long
-/// as the strip fits in the `left` space.
+/// as the strip fits in the `left` space (icons aligned left can take all of it).
 fn dropped_at(x: i32, width: i32, left: (i32, i32), right_end: i32) -> (Side, i32) {
     let (from_left, from_right) = ((x - left.0).max(0), (right_end - x - width).max(0));
-    if x + width <= left.1 && from_left < from_right { (Side::Left, from_left) } else { (Side::Right, from_right) }
+    if x + width <= left.1 && left.0 + width <= left.1 && from_left < from_right {
+        (Side::Left, from_left)
+    } else {
+        (Side::Right, from_right)
+    }
 }
 
 /// The strips' limits: every one of `shown` together, or each on its own.
@@ -173,6 +180,7 @@ fn tag(key: &str) -> &'static str {
 /// The right edge of the taskbar element with this automation id, in screen coordinates.
 fn element_right(taskbar: HWND, id: &str) -> Option<i32> {
     unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let root = automation.ElementFromHandle(taskbar).ok()?;
         let condition = automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(id)).ok()?;
@@ -415,14 +423,20 @@ impl App {
         if read_dword(TASKBAR_KEY, "TaskbarDa") == Some(0) {
             return (edge, start);
         }
-        if self.widgets_button.is_none_or(|(at, _)| at.elapsed() >= WIDGETS_EVERY) {
-            let mut p = POINT { x: element_right(self.taskbar, "WidgetsButton").unwrap_or(0), y: 0 };
-            if p.x != 0 {
-                let _ = unsafe { ScreenToClient(self.taskbar, &mut p) };
-            }
-            self.widgets_button = Some((Instant::now(), p.x));
+        if self.widgets_button.is_none_or(|at| at.elapsed() >= WIDGETS_EVERY) {
+            self.widgets_button = Some(Instant::now());
+            // On its own thread: the search waits for Explorer, and a thread that owns windows must not do that.
+            let taskbar = self.taskbar.0 as isize;
+            std::thread::spawn(move || {
+                let taskbar = HWND(taskbar as *mut _);
+                let mut p = POINT { x: element_right(taskbar, "WidgetsButton").unwrap_or(0), y: 0 };
+                if p.x != 0 {
+                    let _ = unsafe { ScreenToClient(taskbar, &mut p) };
+                }
+                WIDGETS_RIGHT.store(p.x, Ordering::Relaxed);
+            });
         }
-        (self.widgets_button.map_or(0, |w| w.1) + edge, start)
+        (WIDGETS_RIGHT.load(Ordering::Relaxed) + edge, start)
     }
 
     /// The space for widgets and the taskbar's size, in taskbar coordinates; `None` for a vertical taskbar.
@@ -474,10 +488,9 @@ impl App {
         // Moved strips go first, so the others make room for them. The rest fill up from their end of the
         // taskbar, which on the right means the last one first.
         let mut order: Vec<usize> = (0..self.strips.len()).collect();
-        order.sort_by_key(|&i| match places[i] {
-            (_, offset) if offset != 0 => (0, offset),
-            (Side::Left, _) => (1, i as i32),
-            (Side::Right, _) => (1, -(i as i32)),
+        order.sort_by_key(|&i| {
+            let (side, offset) = places[i];
+            (offset == 0, offset, if side == Side::Left { i as i32 } else { -(i as i32) })
         });
         for i in order {
             let w = self.strips[i].size.0;
@@ -547,16 +560,22 @@ impl App {
         true
     }
 
-    /// Drops the strip being dragged and saves its place; false when there is none.
+    /// Drops the strip being dragged and saves its place; false when none was moved.
     pub fn end_drag(&mut self) -> bool {
         let Some(drag) = self.drag.take() else { return false };
+        if !drag.moved {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            return false;
+        }
         let mut r = RECT::default();
         unsafe {
             let _ = GetWindowRect(drag.hwnd, &mut r);
             let _ = ReleaseCapture();
         }
         let key = self.strips.iter().find(|s| s.hwnd == drag.hwnd).map(|s| s.keys.first().copied());
-        if let (true, Some(key), Some(space)) = (drag.moved, key, self.space(true)) {
+        if let (Some(key), Some(space)) = (key, self.space(true)) {
             let mut p = POINT { x: r.left, y: r.top };
             let _ = unsafe { ScreenToClient(self.taskbar, &mut p) };
             let unscaled = |v: i32| (v as f32 / space.scale).round() as i32;
@@ -598,6 +617,8 @@ mod tests {
         // Over the Start button there is no room on the left.
         assert_eq!(dropped_at(650, 80, left, 1604), (Side::Right, 874));
         assert_eq!(dropped_at(1700, 80, left, 1604), (Side::Right, 0));
+        // No space at all on the left.
+        assert_eq!(dropped_at(1000, 80, (1610, 1604), 1602), (Side::Right, 522));
     }
 
     #[test]

@@ -22,6 +22,10 @@ pub static AUTO_UPDATE: AtomicBool = AtomicBool::new(true);
 
 /// Held during a check, so the automatic and the manual one never install at the same time.
 static CHECKING: Mutex<()> = Mutex::new(());
+/// Held by a manual check until its answer is read, so more clicks do not queue more boxes.
+static ASKED: Mutex<()> = Mutex::new(());
+/// The new version is in place and starting; this instance is about to be replaced.
+static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const ASSET: &str = "ClaudeMonitor.exe";
@@ -135,11 +139,15 @@ fn install(exe: &PathBuf, release: &Release) -> Result<(), String> {
     let _ = std::fs::write(data_dir().join(NOTES_FILE), notes);
     log(&format!("updating to v{}", release.version));
     std::process::Command::new(exe).args(std::env::args().skip(1)).spawn().map_err(|e| format!("starting the new exe: {e}"))?;
+    INSTALLED.store(true, Ordering::Relaxed);
     Ok(())
 }
 
 fn check(exe: &PathBuf) {
-    let Ok(_guard) = CHECKING.try_lock() else { return };
+    let Ok(_guard) = CHECKING.lock() else { return };
+    if INSTALLED.load(Ordering::Relaxed) {
+        return;
+    }
     let current = parse_version(env!("CARGO_PKG_VERSION"));
     match latest_release() {
         Ok(r) if parse_version(&r.version) > current => {
@@ -161,7 +169,11 @@ fn message(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 /// thread, so the widget keeps working meanwhile.
 pub fn check_now() {
     std::thread::spawn(|| {
+        let Ok(_asked) = ASKED.try_lock() else { return };
         let Ok(_guard) = CHECKING.lock() else { return };
+        if INSTALLED.load(Ordering::Relaxed) {
+            return;
+        }
         let current = env!("CARGO_PKG_VERSION");
         let result = latest_release().and_then(|r| {
             if parse_version(&r.version) <= parse_version(current) {

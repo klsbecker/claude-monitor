@@ -58,8 +58,8 @@ pub struct App {
     pub drag: Option<Drag>,
     /// The strip last hovered, which the card hangs from.
     pub hovered: HWND,
-    /// The right edge of Windows' own Widgets button in the taskbar, and when it was looked up.
-    pub widgets_button: Option<(Instant, i32)>,
+    /// When Windows' own Widgets button was last looked up.
+    pub widgets_button: Option<Instant>,
     pub card: HWND,
     pub card_shown: bool,
     pub card_pos: POINT,

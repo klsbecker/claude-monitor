@@ -28,6 +28,8 @@ static ASKED: Mutex<()> = Mutex::new(());
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// After a failed check, such as without network at sign-in.
+const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
 const ASSET: &str = "ClaudeMonitor.exe";
 const NOTES_FILE: &str = "whats-new.txt";
 /// Keeps the notes box a sensible size.
@@ -101,7 +103,7 @@ fn plain_notes(md: &str) -> String {
             }
         })
         .collect();
-    let joined = text.join("\n").trim().to_owned();
+    let joined = text.join("\n").trim().replace("**", "");
     if joined.chars().count() > NOTES_MAX_CHARS {
         format!("{}…", joined.chars().take(NOTES_MAX_CHARS).collect::<String>().trim_end())
     } else {
@@ -143,20 +145,26 @@ fn install(exe: &PathBuf, release: &Release) -> Result<(), String> {
     Ok(())
 }
 
-fn check(exe: &PathBuf) {
-    let Ok(_guard) = CHECKING.lock() else { return };
+/// The automatic check; false when it could not be done or the update failed.
+fn check(exe: &PathBuf) -> bool {
+    let Ok(_guard) = CHECKING.lock() else { return false };
     if INSTALLED.load(Ordering::Relaxed) {
-        return;
+        return true;
     }
     let current = parse_version(env!("CARGO_PKG_VERSION"));
     match latest_release() {
         Ok(r) if parse_version(&r.version) > current => {
-            if let Err(e) = install(exe, &r) {
+            let result = install(exe, &r);
+            if let Err(e) = &result {
                 log(&format!("update to v{} failed: {e}", r.version));
             }
+            result.is_ok()
         }
-        Ok(_) => {}
-        Err(e) => log(&format!("update check: {e}")),
+        Ok(_) => true,
+        Err(e) => {
+            log(&format!("update check: {e}"));
+            false
+        }
     }
 }
 
@@ -211,7 +219,7 @@ fn show_whats_new() {
     let title = wide(&fill(tr().whats_new_title, &[("version", &format!("v{}", version.trim()))]));
     let body = wide(notes.trim());
     unsafe {
-        MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
 }
 
@@ -222,17 +230,18 @@ pub fn start(demo: bool) {
         return;
     }
     let Some(exe) = updatable_exe() else { return };
+    // Its own thread: checks go on while the notes are open.
+    std::thread::spawn(show_whats_new);
     std::thread::spawn(move || {
-        show_whats_new();
         // The instance that was replaced has quit by now and released its renamed file.
         let _ = std::fs::remove_file(exe.with_extension("old"));
-        let mut last: Option<Instant> = None;
+        let mut next: Option<Instant> = None;
         loop {
             if !AUTO_UPDATE.load(Ordering::Relaxed) {
-                last = None;
-            } else if last.is_none_or(|t| t.elapsed() >= CHECK_EVERY) {
-                last = Some(Instant::now());
-                check(&exe);
+                next = None;
+            } else if next.is_none_or(|t| Instant::now() >= t) {
+                let wait = if check(&exe) { CHECK_EVERY } else { RETRY_AFTER };
+                next = Some(Instant::now() + wait);
             }
             std::thread::sleep(Duration::from_secs(60));
         }
@@ -264,6 +273,6 @@ mod tests {
 
     #[test]
     fn notes_lose_their_markdown() {
-        assert_eq!(plain_notes("### Added\n\n- One\n- Two"), "Added\n\n• One\n• Two");
+        assert_eq!(plain_notes("### Added\n\n- **One** and\n- Two"), "Added\n\n• One and\n• Two");
     }
 }

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The app closed by itself when it found a newer version, so automatic updates never got installed. Versions
+  1.1.0 and 1.2.0 have this problem: to leave them, download the new `ClaudeMonitor.exe` once and run it in
+  place of the old one.
+- After an update or a second start, the app could end up closed instead of being replaced.
+- An update check that fails, for example without network, is tried again after 30 minutes instead of six hours.
+- The release notes shown after an update no longer have `**` around some words.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

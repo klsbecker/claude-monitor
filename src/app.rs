@@ -251,6 +251,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// Makes this process the running instance, until it ends; false while there is another one.
+fn claim_instance() -> bool {
+    unsafe {
+        let mutex = CreateMutexW(None, false, MUTEX_NAME);
+        let taken = GetLastError() == ERROR_ALREADY_EXISTS;
+        if let (true, Ok(h)) = (taken, mutex) {
+            let _ = CloseHandle(h);
+        }
+        !taken
+    }
+}
+
 /// Asks the window of class `class` to quit and waits up to 5 s for it to go away.
 pub fn close_instance(class: PCWSTR) {
     unsafe {
@@ -270,19 +282,18 @@ pub fn close_instance(class: PCWSTR) {
 pub fn run(demo: bool, offset: i32) {
     unsafe {
         // A new launch replaces the running instance, so an updated exe takes effect without killing the old one.
-        let mut mutex = CreateMutexW(None, false, MUTEX_NAME);
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(h) = mutex {
-                let _ = CloseHandle(h);
-            }
+        if !claim_instance() {
             close_instance(MAIN_CLASS);
-            mutex = CreateMutexW(None, false, MUTEX_NAME);
-            if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Its window goes away a moment before the process does.
+            let gone = (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(50));
+                claim_instance()
+            });
+            if !gone {
                 log("another instance is still running");
                 return;
             }
         }
-        let _mutex = mutex;
         // The folder picker is a COM object.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         legacy::migrate();

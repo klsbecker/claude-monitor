@@ -43,9 +43,11 @@ pub fn request(method: PCWSTR, host: PCWSTR, path: PCWSTR, headers: &str, payloa
             "WinHttpOpenRequest",
         )?;
         let hdr: Vec<u16> = headers.encode_utf16().collect();
+        // An empty slice still has a (dangling) pointer, which WinHTTP would read.
+        let hdr = (!hdr.is_empty()).then_some(&hdr[..]);
         let data = (!payload.is_empty()).then_some(payload.as_ptr() as *const c_void);
         let n = payload.len() as u32;
-        WinHttpSendRequest(request.0, Some(&hdr), data, n, n, 0).map_err(net)?;
+        WinHttpSendRequest(request.0, hdr, data, n, n, 0).map_err(net)?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(net)?;
         let mut status = 0u32;
         let mut len = size_of::<u32>() as u32;
@@ -74,4 +76,15 @@ pub fn request(method: PCWSTR, host: PCWSTR, path: PCWSTR, headers: &str, payloa
 
 pub fn get(host: PCWSTR, path: PCWSTR, headers: &str) -> Result<(u32, Vec<u8>), String> {
     request(w!("GET"), host, path, headers, &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_without_headers_do_not_crash() {
+        // Whether anything answers there does not matter.
+        let _ = get(w!("127.0.0.1"), w!("/"), "");
+    }
 }

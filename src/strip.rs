@@ -190,8 +190,12 @@ pub fn watch_widgets_button() {
         let Some(automation) = automation else { return };
         loop {
             if read_dword(TASKBAR_KEY, "TaskbarDa") != Some(0) && LEFT_USED.swap(false, Ordering::Relaxed) {
-                let right = element_right(&automation, "WidgetsButton").unwrap_or(0);
-                WIDGETS_RIGHT.store(right, Ordering::Relaxed);
+                let right = element_right(&automation, "WidgetsButton");
+                WIDGETS_RIGHT.store(right.unwrap_or(0), Ordering::Relaxed);
+                if right.is_none() {
+                    // At sign-in Explorer may not have built the button yet.
+                    LEFT_USED.store(true, Ordering::Relaxed);
+                }
             }
             std::thread::sleep(WIDGETS_EVERY);
         }
@@ -450,7 +454,7 @@ impl App {
     }
 
     /// The space for widgets and the taskbar's size, in taskbar coordinates; `None` for a vertical taskbar.
-    /// The left end is only looked up `with_left`, as that can take a search through the taskbar.
+    /// The left end is left empty unless `with_left`.
     fn space(&self, with_left: bool) -> Option<Space> {
         unsafe {
             let tray = FindWindowExW(Some(self.taskbar), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok()?;

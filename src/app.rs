@@ -30,7 +30,7 @@ use crate::settings::Settings;
 use crate::strip::{Drag, Strip};
 use crate::time::now_unix;
 use crate::util::log;
-use crate::{legacy, menu, tray, update};
+use crate::{legacy, menu, strip, tray, update};
 
 pub const WM_APP_DATA: u32 = WM_APP + 1;
 pub const WM_APP_QUIT: u32 = WM_APP + 2;
@@ -58,8 +58,6 @@ pub struct App {
     pub drag: Option<Drag>,
     /// The strip last hovered, which the card hangs from.
     pub hovered: HWND,
-    /// When Windows' own Widgets button was last looked up.
-    pub widgets_button: Option<Instant>,
     pub card: HWND,
     pub card_shown: bool,
     pub card_pos: POINT,
@@ -331,7 +329,6 @@ pub fn run(demo: bool, offset: i32) {
                 strips: Vec::new(),
                 drag: None,
                 hovered: HWND::default(),
-                widgets_button: None,
                 card: HWND::default(),
                 card_shown: false,
                 card_pos: POINT::default(),
@@ -354,6 +351,7 @@ pub fn run(demo: bool, offset: i32) {
         let main_raw = main.0 as isize;
         std::thread::spawn(move || poll::run(shared, main_raw, demo, wake_rx));
         update::start(demo);
+        strip::watch_widgets_button();
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         SetTimer(Some(main), TICK_TIMER, 1000, None);
         let mut msg = MSG::default();

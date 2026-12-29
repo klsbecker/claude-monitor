@@ -1,7 +1,7 @@
 //! The widgets inside the taskbar: one strip with every limit, or one per limit, at either end of the taskbar.
 
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
@@ -53,6 +53,8 @@ const DRAG_START: i32 = 4;
 const WIDGETS_EVERY: Duration = Duration::from_secs(20);
 /// The right edge of that button in the taskbar, 0 when there is none.
 static WIDGETS_RIGHT: AtomicI32 = AtomicI32::new(0);
+/// Whether that is needed since the last look.
+static LEFT_USED: AtomicBool = AtomicBool::new(true);
 
 /// One element of a strip's content, after the icon.
 #[derive(Clone, PartialEq)]
@@ -177,15 +179,35 @@ fn tag(key: &str) -> &'static str {
     }
 }
 
-/// The right edge of the taskbar element with this automation id, in screen coordinates.
-fn element_right(taskbar: HWND, id: &str) -> Option<i32> {
+/// Keeps `WIDGETS_RIGHT` up to date. On its own thread: the search waits for Explorer, and a thread that owns
+/// windows must not do that. Starts with the app, so the value is there before a widget is first dragged.
+pub fn watch_widgets_button() {
+    std::thread::spawn(|| {
+        let automation: Option<IUIAutomation> = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
+        };
+        let Some(automation) = automation else { return };
+        loop {
+            if read_dword(TASKBAR_KEY, "TaskbarDa") != Some(0) && LEFT_USED.swap(false, Ordering::Relaxed) {
+                let right = element_right(&automation, "WidgetsButton").unwrap_or(0);
+                WIDGETS_RIGHT.store(right, Ordering::Relaxed);
+            }
+            std::thread::sleep(WIDGETS_EVERY);
+        }
+    });
+}
+
+/// The right edge of the taskbar element with this automation id, in taskbar coordinates.
+fn element_right(automation: &IUIAutomation, id: &str) -> Option<i32> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
         let root = automation.ElementFromHandle(taskbar).ok()?;
         let condition = automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(id)).ok()?;
         let rect = root.FindFirst(TreeScope_Descendants, &condition).ok()?.CurrentBoundingRectangle().ok()?;
-        (rect.right > rect.left).then_some(rect.right)
+        let mut p = POINT { x: rect.right, y: rect.top };
+        let _ = ScreenToClient(taskbar, &mut p);
+        (rect.right > rect.left).then_some(p.x)
     }
 }
 
@@ -406,7 +428,7 @@ impl App {
 
     /// The free ends of the space for widgets at the taskbar's left end, in taskbar coordinates: past the
     /// Widgets button up to the Start button, or past the icons when those are aligned left.
-    fn left_space(&mut self, tray_left: i32, edge: i32) -> (i32, i32) {
+    fn left_space(&self, tray_left: i32, edge: i32) -> (i32, i32) {
         let part = |class: PCWSTR| unsafe {
             let hwnd = FindWindowExW(Some(self.taskbar), None, class, PCWSTR::null()).ok()?;
             let mut r = RECT::default();
@@ -423,25 +445,13 @@ impl App {
         if read_dword(TASKBAR_KEY, "TaskbarDa") == Some(0) {
             return (edge, start);
         }
-        if self.widgets_button.is_none_or(|at| at.elapsed() >= WIDGETS_EVERY) {
-            self.widgets_button = Some(Instant::now());
-            // On its own thread: the search waits for Explorer, and a thread that owns windows must not do that.
-            let taskbar = self.taskbar.0 as isize;
-            std::thread::spawn(move || {
-                let taskbar = HWND(taskbar as *mut _);
-                let mut p = POINT { x: element_right(taskbar, "WidgetsButton").unwrap_or(0), y: 0 };
-                if p.x != 0 {
-                    let _ = unsafe { ScreenToClient(taskbar, &mut p) };
-                }
-                WIDGETS_RIGHT.store(p.x, Ordering::Relaxed);
-            });
-        }
+        LEFT_USED.store(true, Ordering::Relaxed);
         (WIDGETS_RIGHT.load(Ordering::Relaxed) + edge, start)
     }
 
     /// The space for widgets and the taskbar's size, in taskbar coordinates; `None` for a vertical taskbar.
     /// The left end is only looked up `with_left`, as that can take a search through the taskbar.
-    fn space(&mut self, with_left: bool) -> Option<Space> {
+    fn space(&self, with_left: bool) -> Option<Space> {
         unsafe {
             let tray = FindWindowExW(Some(self.taskbar), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok()?;
             let (mut tr, mut bar, mut client) = (RECT::default(), RECT::default(), RECT::default());

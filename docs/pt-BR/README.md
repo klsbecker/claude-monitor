@@ -30,8 +30,10 @@ limite **semanal**. São os mesmos números de [claude.ai/settings/usage](https:
   atual vai chegar.
 - **Notificações** quando um limite chega ao nível que você escolher e, se quiser, quando ele reseta.
 - **Cores de alerta:** os números ficam vermelhos a partir de um nível escolhido, e o ícone também pode ficar.
-- **Configurável** pelo menu: o que mostrar, intervalo de atualização, cor do ícone, posição e altura na barra,
-  fundo para barras translúcidas e iniciar com o Windows.
+- **Do seu jeito:** um widget só, ou widgets separados para a sessão e a semana, à esquerda ou à direita da
+  barra. Segure Ctrl e arraste para mover. O uso aparece como número, círculo ou os dois.
+- **Configurável** pelo menu: o que mostrar, intervalo de atualização, cor do ícone, fundo para barras
+  translúcidas e iniciar com o Windows.
 - **Em inglês, português (Brasil) e espanhol.** Segue o idioma do Windows ou o que você escolher no menu.
 - **Várias contas:** escolha de qual pasta do Claude Code ler o login (por exemplo, uma por
   `CLAUDE_CONFIG_DIR`). Pastas como `~\.claude-pessoal` são detectadas, e cada conta tem o seu próprio histórico.
@@ -57,9 +59,9 @@ winget install KlsBecker.ClaudeMonitor
 ClaudeMonitor
 ```
 
-Depois clique na faixa e marque **Iniciar com o Windows**. O Claude Monitor se atualiza sozinho: confere a
+Depois clique na faixa e ligue **Configurações › Iniciar com o Windows**. O Claude Monitor se atualiza sozinho: confere a
 última release do GitHub a cada poucas horas, verifica o SHA-256 do download, reinicia e mostra as notas da versão.
-Desative em **Atualizar automaticamente** no menu; `winget upgrade KlsBecker.ClaudeMonitor` também funciona.
+Desative, ou verifique na hora, em **Atualizações** no menu; `winget upgrade KlsBecker.ClaudeMonitor` também funciona.
 
 <sub>O pacote do winget fica disponível depois de aceito no [winget-pkgs](https://github.com/microsoft/winget-pkgs).
 Até lá, ou sem o winget, baixe o `ClaudeMonitor.exe` da
@@ -78,6 +80,7 @@ Abrir um `.exe` mais novo substitui o que está rodando.</sub>
 | Passar o mouse num gráfico | Horário e valor exatos sob o cursor |
 | Clicar (esquerdo ou direito) | Menu com detalhes e todas as opções |
 | Clicar com o botão do meio | Atualiza os valores na hora |
+| Ctrl + arrastar | Move o widget pela barra de tarefas |
 
 A faixa mostra `42% • 18%`: primeiro a sessão, depois a semana. Um `!` quer dizer que a última leitura falhou
 (passe o mouse para ver o motivo). `…` quer dizer que ainda está carregando.
@@ -97,7 +100,7 @@ Login do Claude Code ──► ~/.claude/.credentials.json ──► Claude Moni
   token expira, o app o renova do mesmo jeito que o Claude Code faz e grava o token novo.
 - Cada leitura vai para um histórico local de 8 dias, que alimenta os gráficos e a previsão.
 - A faixa é uma janela filha da barra de tarefas, desenhada pixel a pixel com texto GDI e transparência. Ela
-  fica sempre à esquerda da área de notificação e de outros widgets da barra.
+  não cobre a área de notificação nem outros widgets da barra.
 - As configurações ficam em `HKCU\Software\ClaudeMonitor`.
 
 Mais detalhes em [docs/architecture.md](../architecture.md) (em inglês).

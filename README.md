@@ -28,8 +28,10 @@ of your Claude plan you have used: the **5-hour session** and the **weekly** lim
   window**. Hover the chart to read any point; a dashed line forecasts where the current pace ends up.
 - **Notifications** when a limit reaches a level you choose, and (optionally) when it resets.
 - **Alert colors** — numbers turn red from a chosen level; the icon can turn red too.
-- **Configurable** from the menu: what to show, refresh interval, icon color, position and height on the
-  taskbar, background plate for translucent taskbars, start with Windows.
+- **Your layout** — one widget, or separate ones for the session and the week, on the left or right of the
+  taskbar. Hold Ctrl and drag to move them. Show the usage as a number, a circle or both.
+- **Configurable** from the menu: what to show, refresh interval, icon color, background plate for translucent
+  taskbars, start with Windows.
 - **English, Português (Brasil) and Español**, following the Windows language or chosen in the menu.
 - **Several accounts** — pick which Claude Code folder to read the sign-in from (for example one per
   `CLAUDE_CONFIG_DIR`); folders like `~\.claude-work` are detected, and each account keeps its own history.
@@ -54,9 +56,9 @@ winget install KlsBecker.ClaudeMonitor
 ClaudeMonitor
 ```
 
-Then click the strip and tick **Start with Windows**. Claude Monitor updates itself: it checks the
+Then click the strip and turn on **Settings › Start with Windows**. Claude Monitor updates itself: it checks the
 latest GitHub release every few hours, verifies the download's SHA-256, restarts and shows the release notes.
-Turn it off with **Update automatically** in the menu; `winget upgrade KlsBecker.ClaudeMonitor` also works.
+Turn it off, or check right away, under **Updates** in the menu; `winget upgrade KlsBecker.ClaudeMonitor` also works.
 
 <sub>The winget package is available once it is accepted in [winget-pkgs](https://github.com/microsoft/winget-pkgs).
 Until then, or without winget, download `ClaudeMonitor.exe` from the
@@ -75,6 +77,7 @@ running a newer `.exe` replaces the running one.</sub>
 | Hover a chart | Exact time and value under the cursor |
 | Click (left or right) | Menu with details and every option |
 | Middle click | Refreshes the numbers right away |
+| Ctrl + drag | Moves the widget along the taskbar |
 
 The strip reads `42% • 18%`: session first, week second. A `!` means the last read failed (hover for the
 reason) and `…` means it is still loading.
@@ -94,7 +97,7 @@ Claude Code sign-in ──► ~/.claude/.credentials.json ──► Claude Monit
   saved. When the token has expired it is refreshed exactly like Claude Code does, and written back.
 - Each reading is appended to a local history (8 days), which the charts and the forecast use.
 - The strip is a layered child window of the taskbar, drawn pixel by pixel with GDI text and alpha blending,
-  and kept just left of the notification area (and of other taskbar widgets).
+  and kept clear of the notification area and of other taskbar widgets.
 - Settings live in `HKCU\Software\ClaudeMonitor`.
 
 More detail in [docs/architecture.md](docs/architecture.md).

@@ -1,19 +1,27 @@
 //! Self-update: checks the latest GitHub release, swaps in the new exe and restarts, then shows the release notes.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    MessageBoxW,
+};
 use windows::core::{PCWSTR, w};
 
 use crate::http;
 use crate::i18n::{fill, tr};
+use crate::menu::{REPO_URL, open_url};
 use crate::util::{data_dir, log, wide};
 
 /// Whether the menu has automatic updates on; read by the update thread before each check.
 pub static AUTO_UPDATE: AtomicBool = AtomicBool::new(true);
+
+/// Held during a check, so the automatic and the manual one never install at the same time.
+static CHECKING: Mutex<()> = Mutex::new(());
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const ASSET: &str = "ClaudeMonitor.exe";
@@ -131,6 +139,7 @@ fn install(exe: &PathBuf, release: &Release) -> Result<(), String> {
 }
 
 fn check(exe: &PathBuf) {
+    let Ok(_guard) = CHECKING.try_lock() else { return };
     let current = parse_version(env!("CARGO_PKG_VERSION"));
     match latest_release() {
         Ok(r) if parse_version(&r.version) > current => {
@@ -141,6 +150,41 @@ fn check(exe: &PathBuf) {
         Ok(_) => {}
         Err(e) => log(&format!("update check: {e}")),
     }
+}
+
+fn message(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let text = wide(text);
+    unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), w!("Claude Monitor"), style | MB_SETFOREGROUND) }
+}
+
+/// "Check for updates" in the menu: tells the result and offers to install a newer version. Runs on its own
+/// thread, so the widget keeps working meanwhile.
+pub fn check_now() {
+    std::thread::spawn(|| {
+        let Ok(_guard) = CHECKING.lock() else { return };
+        let current = env!("CARGO_PKG_VERSION");
+        let result = latest_release().and_then(|r| {
+            if parse_version(&r.version) <= parse_version(current) {
+                message(&fill(tr().update_latest, &[("version", &format!("v{current}"))]), MB_OK | MB_ICONINFORMATION);
+                return Ok(());
+            }
+            let versions = [("version", &*format!("v{}", r.version)), ("current", &*format!("v{current}"))];
+            if message(&fill(tr().update_available, &versions), MB_YESNO | MB_ICONINFORMATION) != IDYES {
+                return Ok(());
+            }
+            match updatable_exe() {
+                Some(exe) => install(&exe, &r),
+                None => {
+                    open_url(&format!("{REPO_URL}/releases/latest"));
+                    Ok(())
+                }
+            }
+        });
+        if let Err(e) = result {
+            log(&format!("update: {e}"));
+            message(&fill(tr().update_failed, &[("error", &e)]), MB_OK | MB_ICONWARNING);
+        }
+    });
 }
 
 /// Shows the notes saved by the instance that updated, once.

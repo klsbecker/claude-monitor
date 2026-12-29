@@ -16,7 +16,7 @@
 
 </div>
 
-Claude Monitor is a tiny native Windows app (one ~750 KB `.exe`, no runtime, no installer) that shows how much
+Claude Monitor is a tiny native Windows app (one `.exe` under 1 MB, no runtime, no installer) that shows how much
 of your Claude plan you have used: the **5-hour session** and the **weekly** limit, the same numbers as
 [claude.ai/settings/usage](https://claude.ai/settings/usage).
 
@@ -44,6 +44,9 @@ of your Claude plan you have used: the **5-hour session** and the **weekly** lim
   </tr>
   <tr>
     <td align="center" colspan="2"><img src="docs/assets/tray.png" alt="Notification-area icon"><br><sub>Notification-area icon mode</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/assets/widgets.png" alt="Separate widgets" width="219"><br><sub>Separate widgets, usage as a circle and a number</sub></td>
   </tr>
 </table>
 
@@ -80,7 +83,7 @@ running a newer `.exe` replaces the running one.</sub>
 | Ctrl + drag | Moves the widget along the taskbar |
 
 The strip reads `42% • 18%`: session first, week second. A `!` means the last read failed (hover for the
-reason) and `…` means it is still loading.
+reason) and `…` means it is still loading. As separate widgets, `5h` is the session and `7d` the week.
 
 Command-line options: `--demo` shows made-up data (handy for screenshots), `--offset <px>` moves the strip
 further from the notification area.

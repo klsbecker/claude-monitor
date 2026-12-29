@@ -1,12 +1,15 @@
 # Architecture
 
 Claude Monitor is a single Win32 process written in Rust, using the [`windows`](https://crates.io/crates/windows)
-crate directly (no UI framework). It has two threads:
+crate directly (no UI framework). Its main threads:
 
 - **UI thread** — owns every window and all drawing. Its state is the `App` struct (`src/app.rs`), kept in a
   thread-local and reached through `with_app`.
 - **Poll thread** — reads the usage over HTTPS and hands it over through `Arc<Mutex<Shared>>`, then posts
   `WM_APP_DATA` so the UI redraws.
+
+Two more run in the background: the update check (`update`) and the lookup of the Widgets button's place (`strip`),
+which can wait for the network and for Explorer.
 
 ```
                ┌──────────── poll thread ────────────┐          ┌─────────────── UI thread ───────────────┐

@@ -16,7 +16,7 @@
 
 </div>
 
-O Claude Monitor é um app nativo e pequeno para Windows: um único `.exe` de ~750 KB, sem runtime e sem
+O Claude Monitor é um app nativo e pequeno para Windows: um único `.exe` com menos de 1 MB, sem runtime e sem
 instalador. Ele mostra quanto do seu plano do Claude você já usou, tanto da **sessão de 5 horas** quanto do
 limite **semanal**. São os mesmos números de [claude.ai/settings/usage](https://claude.ai/settings/usage).
 
@@ -47,6 +47,9 @@ limite **semanal**. São os mesmos números de [claude.ai/settings/usage](https:
   </tr>
   <tr>
     <td align="center" colspan="2"><img src="../assets/tray.png" alt="Ícone da área de notificação"><br><sub>Modo ícone da área de notificação</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="../assets/widgets.png" alt="Widgets separados" width="219"><br><sub>Widgets separados, com o uso em círculo e número</sub></td>
   </tr>
 </table>
 
@@ -83,7 +86,8 @@ Abrir um `.exe` mais novo substitui o que está rodando.</sub>
 | Ctrl + arrastar | Move o widget pela barra de tarefas |
 
 A faixa mostra `42% • 18%`: primeiro a sessão, depois a semana. Um `!` quer dizer que a última leitura falhou
-(passe o mouse para ver o motivo). `…` quer dizer que ainda está carregando.
+(passe o mouse para ver o motivo). `…` quer dizer que ainda está carregando. Nos
+widgets separados, `5h` é a sessão e `7d` é a semana.
 
 Opções de linha de comando: `--demo` mostra dados inventados (útil para prints) e `--offset <px>` afasta a faixa
 da área de notificação.

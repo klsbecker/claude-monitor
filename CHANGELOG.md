@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-29
+
+**Coming from 1.1.0 or 1.2.0? Download `ClaudeMonitor.exe` below once and run it in place of the old one.** Those
+versions close by themselves when they find an update, so they cannot install this one.
+
+### Fixed
+
+- The app closed by itself when it found a newer version, so automatic updates never got installed.
+- After an update or a second start, the app could end up closed instead of being replaced.
+- An update check that fails, for example without network, is tried again after 30 minutes instead of six hours.
+- The release notes shown after an update no longer have `**` around some words.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added
@@ -52,7 +64,8 @@ First public release.
 - `--demo` mode with made-up data.
 - Migration of settings, autostart and history from the earlier private build ("ClaudeUsage").
 
-[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/klsbecker/claude-monitor/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/klsbecker/claude-monitor/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/klsbecker/claude-monitor/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/klsbecker/claude-monitor/releases/tag/v1.0.0

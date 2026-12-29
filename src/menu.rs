@@ -3,25 +3,23 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, SYSTEMTIME};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, IDYES, MB_ICONWARNING, MB_YESNO, MENU_ITEM_FLAGS, MF_CHECKED, MF_GRAYED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MessageBoxW, PostMessageW, SW_SHOWNORMAL, SetForegroundWindow, TPM_BOTTOMALIGN,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
-};
+use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONWARNING, MB_YESNO, MessageBoxW, SW_SHOWNORMAL};
 use windows::core::{PCWSTR, w};
 
-use crate::api::{LIMIT_KEYS, SESSION, WEEK, default_config_dir, find_config_dirs, label};
+use crate::api::{LIMIT_KEYS, Limit, SESSION, WEEK, default_config_dir, find_config_dirs, find_limit, label};
 use crate::app::{change_settings, cursor_pos, quit, with_app};
 use crate::gfx::{ORANGE, Rgb};
 use crate::history;
 use crate::i18n::{Lang, fill, tr};
+use crate::popup::{self, Entry, Icon, Item, Mark};
 use crate::registry::{autostart_enabled, set_autostart};
 use crate::settings::{
-    COLOR_PRESETS, DEFAULT_RED, DEFAULT_WARN, HEIGHT_MAX, HEIGHT_OFFSETS, INTERVALS, IconColor, POSITION_MAX, POSITION_OFFSETS,
-    RED_LEVELS, WARN_LEVELS,
+    COLOR_PRESETS, DEFAULT_RED, DEFAULT_WARN, INTERVALS, IconColor, LimitPrefs, RED_LEVELS, Settings, Side, UsageStyle,
+    WARN_LEVELS,
 };
+use crate::time::{hm, parse_iso_unix, when};
 use crate::util::{home, wide};
 
 pub const REPO_URL: &str = "https://github.com/klsbecker/claude-monitor";
@@ -38,16 +36,17 @@ const CMD_COLOR_TASKBAR: usize = 9;
 const CMD_COLOR_CLAUDE: usize = 10;
 const CMD_COLOR_CUSTOM: usize = 11;
 const CMD_ABOUT: usize = 12;
-const CMD_COLOR_PRESET: usize = 13;
-const CMD_AUTO_UPDATE: usize = 14;
-const CMD_POS_LEFT: usize = 20;
-const CMD_POS_RIGHT: usize = 21;
-const CMD_POS_FIRST: usize = 22;
-const CMD_HEIGHT_UP: usize = 40;
-const CMD_HEIGHT_DOWN: usize = 41;
-const CMD_HEIGHT_FIRST: usize = 42;
+const CMD_AUTO_UPDATE: usize = 13;
+const CMD_CHECK_UPDATES: usize = 14;
+const CMD_SEPARATE: usize = 15;
+/// One per entry of `SIDES`.
+const CMD_SIDE_FIRST: usize = 16;
+const CMD_RESET_POSITION: usize = 20;
+/// One per entry of `UsageStyle::ALL`.
+const CMD_STYLE_FIRST: usize = 21;
 const CMD_INTERVAL_FIRST: usize = 60;
 const CMD_TRAY_ICON: usize = 70;
+const CMD_COLOR_PRESET: usize = 71;
 const CMD_LANG_AUTO: usize = 80;
 const CMD_LANG_FIRST: usize = 81;
 const CMD_CONFIG_DEFAULT: usize = 90;
@@ -61,25 +60,9 @@ const LIMIT_SHOW: usize = 0;
 const LIMIT_RESET: usize = 1;
 const LIMIT_RED: usize = 2;
 const LIMIT_WARN: usize = 10;
+const LIMIT_SIDE: usize = 16;
 
-fn append(menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, label: &str) {
-    let text = wide(label);
-    unsafe {
-        let _ = AppendMenuW(menu, flags, id, PCWSTR(text.as_ptr()));
-    }
-}
-
-fn append_sub(menu: HMENU, flags: MENU_ITEM_FLAGS, sub: HMENU, label: &str) {
-    append(menu, MF_STRING | MF_POPUP | flags, sub.0 as usize, label);
-}
-
-fn checked(on: bool) -> MENU_ITEM_FLAGS {
-    if on { MF_STRING | MF_CHECKED } else { MF_STRING }
-}
-
-fn enabled(on: bool) -> MENU_ITEM_FLAGS {
-    if on { MF_STRING } else { MF_STRING | MF_GRAYED }
-}
+const SIDES: [Side; 2] = [Side::Left, Side::Right];
 
 fn same_path(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches('\\'))
@@ -106,167 +89,264 @@ fn config_folders(chosen: Option<&PathBuf>) -> Vec<PathBuf> {
     folders
 }
 
-fn open_url(url: &str) {
+pub fn open_url(url: &str) {
     let url = wide(url);
     unsafe {
         let _ = ShellExecuteW(None, w!("open"), PCWSTR(url.as_ptr()), None, None, SW_SHOWNORMAL);
     }
 }
 
-/// Builds the menu at the cursor and runs the chosen command.
+/// The Windows icon font's characters used in the menu.
+mod glyphs {
+    pub const GLOBE: char = '\u{E774}';
+    pub const REFRESH: char = '\u{E72C}';
+    pub const CLOCK: char = '\u{E823}';
+    pub const STOPWATCH: char = '\u{E916}';
+    pub const CALENDAR: char = '\u{E787}';
+    pub const EYE: char = '\u{E7B3}';
+    pub const WARNING: char = '\u{E7BA}';
+    pub const BELL: char = '\u{EA8F}';
+    pub const RESET: char = '\u{E777}';
+    pub const TASKBAR: char = '\u{E90E}';
+    pub const SEPARATE: char = '\u{E8A9}';
+    pub const SIDE_LEFT: char = '\u{E90C}';
+    pub const SIDE_RIGHT: char = '\u{E90D}';
+    pub const UNDO: char = '\u{E7A7}';
+    pub const RING: char = '\u{EA3A}';
+    pub const PIN: char = '\u{E718}';
+    pub const PALETTE: char = '\u{E790}';
+    pub const COLOR: char = '\u{EF3C}';
+    pub const BACKGROUND: char = '\u{E7F4}';
+    pub const SETTINGS: char = '\u{E713}';
+    pub const FOLDER: char = '\u{E8B7}';
+    pub const LANGUAGE: char = '\u{F2B7}';
+    pub const SIGN_IN: char = '\u{E77B}';
+    pub const POWER: char = '\u{E7E8}';
+    pub const DELETE: char = '\u{E74D}';
+    pub const UPDATES: char = '\u{E896}';
+    pub const SYNC: char = '\u{E895}';
+    pub const INFO: char = '\u{E946}';
+    pub const QUIT: char = '\u{E711}';
+}
+use glyphs::*;
+
+/// What the menu shows besides the settings.
+struct Facts {
+    items: Vec<Limit>,
+    error: Option<String>,
+    updated: Option<SYSTEMTIME>,
+    settings: Settings,
+    folders: Vec<PathBuf>,
+}
+
+fn facts() -> Option<Facts> {
+    with_app(|a| {
+        let s = a.shared.lock().unwrap();
+        let (items, error, updated) = (s.items.clone().unwrap_or_default(), s.error.clone(), s.updated);
+        let folders = config_folders(a.settings.config_dir.as_ref());
+        Facts { items, error, updated, settings: a.settings.clone(), folders }
+    })
+}
+
+/// The usage at the top: each limit with its bar, the last error and when it was read.
+fn header(f: &Facts) -> Vec<Item> {
+    let mut out: Vec<Item> = f
+        .items
+        .iter()
+        .map(|l| {
+            let reset = l.reset.as_deref().and_then(parse_iso_unix);
+            Item::Usage {
+                label: label(&l.key).to_owned(),
+                detail: reset.map(|at| fill(tr().resets, &[("when", &when(at))])).unwrap_or_default(),
+                pct: l.pct,
+                alert: l.pct >= f.settings.limit(&l.key).red as f64,
+            }
+        })
+        .collect();
+    if let Some(e) = &f.error {
+        // An HTTP error carries the whole response; its first line is enough here.
+        let line: String = e.lines().next().unwrap_or_default().chars().take(60).collect();
+        out.push(Item::Note(fill(tr().error, &[("error", &line)])));
+    }
+    match &f.updated {
+        Some(t) => out.push(Item::Note(fill(tr().checked_at, &[("time", &hm(t))]))),
+        None => out.push(Item::Note(tr().loading.into())),
+    }
+    out
+}
+
+fn limit_menu(i: usize, key: &str, prefs: &LimitPrefs, settings: &Settings) -> Vec<Item> {
+    let t = tr();
+    let id = |item: usize| CMD_LIMIT_BASE + i * CMD_LIMIT_STRIDE + item;
+    let red = RED_LEVELS.iter().enumerate().map(|(j, v)| {
+        let def = if *v == DEFAULT_RED { t.default_suffix } else { "" };
+        Entry::choice(id(LIMIT_RED + j), format!("{v}%{def}"), *v == prefs.red).into()
+    });
+    let warn = WARN_LEVELS.iter().enumerate().map(|(j, v)| {
+        let label = match *v {
+            0 => t.never.to_owned(),
+            v if v == DEFAULT_WARN => format!("{v}%{}", t.default_suffix),
+            v => format!("{v}%"),
+        };
+        Entry::choice(id(LIMIT_WARN + j), label, *v == prefs.warn).into()
+    });
+    let warn_label =
+        if prefs.warn == 0 { t.menu_warn_never.to_owned() } else { fill(t.menu_warn_at, &[("pct", &prefs.warn.to_string())]) };
+    let mut out: Vec<Item> = vec![Entry::switch(id(LIMIT_SHOW), Icon::Glyph(EYE), t.menu_show, prefs.show).into()];
+    if settings.separate {
+        let side = settings.place_of(key).0;
+        out.push(
+            Entry::submenu(side_icon(side), t.menu_side, side_choices(side, id(LIMIT_SIDE)))
+                .enabled(prefs.show && !settings.tray_icon)
+                .into(),
+        );
+    }
+    let red_label = fill(t.menu_red_from, &[("pct", &prefs.red.to_string())]);
+    out.push(Entry::submenu(Icon::Glyph(WARNING), red_label, red.collect()).into());
+    out.push(Entry::submenu(Icon::Glyph(BELL), warn_label, warn.collect()).into());
+    out.push(Entry::switch(id(LIMIT_RESET), Icon::Glyph(RESET), t.menu_notify_reset, prefs.notify_reset).into());
+    out
+}
+
+fn side_icon(side: Side) -> Icon {
+    Icon::Glyph(if side == Side::Left { SIDE_LEFT } else { SIDE_RIGHT })
+}
+
+/// Left and right, as commands `first` and `first + 1`.
+fn side_choices(side: Side, first: usize) -> Vec<Item> {
+    SIDES
+        .iter()
+        .enumerate()
+        .map(|(j, s)| {
+            let name = if *s == Side::Left { tr().side_left } else { tr().side_right };
+            Entry::choice(first + j, name, *s == side).icon(side_icon(*s)).into()
+        })
+        .collect()
+}
+
+fn taskbar_menu(s: &Settings) -> Vec<Item> {
+    let t = tr();
+    let strip = !s.tray_icon;
+    // Everything but the last entry only changes the strips, which icon mode hides.
+    vec![
+        Entry::switch(CMD_SEPARATE, Icon::Glyph(SEPARATE), t.menu_separate, s.separate).enabled(strip).into(),
+        Entry::submenu(side_icon(s.side), t.menu_side, side_choices(s.side, CMD_SIDE_FIRST)).enabled(strip).into(),
+        Entry::new(CMD_RESET_POSITION, Icon::Glyph(UNDO), t.menu_reset_position).stay().enabled(strip && s.moved()).into(),
+        Item::Note(t.drag_hint.into()),
+        Item::Separator,
+        Entry::switch(CMD_TRAY_ICON, Icon::Glyph(PIN), t.menu_tray_icon, s.tray_icon).into(),
+    ]
+}
+
+fn appearance_menu(s: &Settings) -> Vec<Item> {
+    let t = tr();
+    let c = s.icon_color;
+    let mut colors: Vec<Item> = vec![
+        Entry::choice(CMD_COLOR_TASKBAR, t.color_taskbar, c == IconColor::Taskbar).into(),
+        Entry::choice(CMD_COLOR_CLAUDE, t.color_claude, c == IconColor::Claude).icon(Icon::Swatch(ORANGE)).into(),
+        Item::Separator,
+    ];
+    let mut preset = false;
+    for (j, (rgb, name)) in COLOR_PRESETS.iter().zip(t.color_presets).enumerate() {
+        let on = c == IconColor::Rgb(*rgb);
+        preset |= on;
+        colors.push(Entry::choice(CMD_COLOR_PRESET + j, name, on).icon(Icon::Swatch(*rgb)).into());
+    }
+    colors.push(Item::Separator);
+    let custom = match c {
+        IconColor::Rgb(rgb) if !preset => Some(rgb),
+        _ => None,
+    };
+    let entry = Entry::new(CMD_COLOR_CUSTOM, custom.map_or(Icon::None, Icon::Swatch), t.color_custom);
+    colors.push(Entry { mark: Mark::Check(custom.is_some()), ..entry }.into());
+    let strip = !s.tray_icon;
+    let styles = UsageStyle::ALL.iter().zip(t.usage_styles).enumerate();
+    let styles = styles.map(|(j, (style, name))| Entry::choice(CMD_STYLE_FIRST + j, name, *style == s.style).into());
+    vec![
+        Entry::submenu(Icon::Glyph(RING), t.menu_usage_style, styles.collect()).enabled(strip).into(),
+        Entry::submenu(Icon::Glyph(COLOR), t.menu_icon_color, colors).enabled(strip).into(),
+        Entry::switch(CMD_RED_ICON, Icon::Glyph(WARNING), t.menu_red_icon, s.red_icon).enabled(strip).into(),
+        Entry::switch(CMD_BACKGROUND, Icon::Glyph(BACKGROUND), t.menu_background, s.background).enabled(strip).into(),
+    ]
+}
+
+fn settings_menu(f: &Facts) -> Vec<Item> {
+    let (t, s) = (tr(), &f.settings);
+    let default = fill(t.config_default, &[("path", &tilde(&default_config_dir()))]);
+    let mut folders: Vec<Item> = vec![Entry::choice(CMD_CONFIG_DEFAULT, default, s.config_dir.is_none()).into()];
+    for (j, dir) in f.folders.iter().enumerate() {
+        let on = s.config_dir.as_ref().is_some_and(|c| same_path(c, dir));
+        folders.push(Entry::choice(CMD_CONFIG_FIRST + j, tilde(dir), on).into());
+    }
+    folders.push(Item::Separator);
+    folders.push(Entry::new(CMD_CONFIG_CHOOSE, Icon::None, t.config_choose).into());
+
+    let mut languages: Vec<Item> =
+        vec![Entry::choice(CMD_LANG_AUTO, t.language_auto, s.language.is_none()).into(), Item::Separator];
+    for (j, l) in Lang::ALL.iter().enumerate() {
+        languages.push(Entry::choice(CMD_LANG_FIRST + j, l.native_name(), s.language == Some(*l)).into());
+    }
+    vec![
+        Entry::switch(CMD_AUTOSTART, Icon::Glyph(POWER), t.menu_autostart, autostart_enabled()).into(),
+        Entry::submenu(Icon::Glyph(LANGUAGE), t.menu_language, languages).into(),
+        Item::Separator,
+        Entry::submenu(Icon::Glyph(FOLDER), t.menu_config_dir, folders).into(),
+        Entry::new(CMD_LOGIN, Icon::Glyph(SIGN_IN), t.menu_sign_in).into(),
+        Entry::new(CMD_CLEAR, Icon::Glyph(DELETE), t.menu_clear_history).into(),
+    ]
+}
+
+fn minutes(m: u32) -> String {
+    if m == 1 { tr().one_minute.to_owned() } else { fill(tr().minutes, &[("n", &m.to_string())]) }
+}
+
+fn build(f: &Facts) -> Vec<Item> {
+    let (t, s) = (tr(), &f.settings);
+    let mut out = header(f);
+    out.push(Item::Separator);
+    out.push(Entry::new(CMD_REFRESH, Icon::Glyph(REFRESH), t.menu_refresh).into());
+    let intervals = INTERVALS.iter().enumerate();
+    let intervals = intervals.map(|(i, m)| Entry::choice(CMD_INTERVAL_FIRST + i, minutes(*m), *m == s.interval).into());
+    out.push(Entry::submenu(Icon::Glyph(CLOCK), t.menu_interval, intervals.collect()).value(minutes(s.interval)).into());
+    out.push(Entry::new(CMD_WEB, Icon::Glyph(GLOBE), t.menu_web).into());
+    out.push(Item::Separator);
+    for (i, (key, prefs)) in s.limits.iter().enumerate() {
+        if matches!(*key, SESSION | WEEK) || find_limit(&f.items, key).is_some() {
+            let icon = Icon::Glyph(if *key == SESSION { STOPWATCH } else { CALENDAR });
+            out.push(Entry::submenu(icon, label(key), limit_menu(i, key, prefs, s)).into());
+        }
+    }
+    out.push(Item::Separator);
+    out.push(Entry::submenu(Icon::Glyph(TASKBAR), t.menu_taskbar, taskbar_menu(s)).into());
+    out.push(Entry::submenu(Icon::Glyph(PALETTE), t.menu_appearance, appearance_menu(s)).into());
+    out.push(Entry::submenu(Icon::Glyph(SETTINGS), t.menu_settings, settings_menu(f)).into());
+    let updates = vec![
+        Entry::new(CMD_CHECK_UPDATES, Icon::Glyph(SYNC), t.menu_check_updates).into(),
+        Entry::switch(CMD_AUTO_UPDATE, Icon::Glyph(UPDATES), t.menu_auto_update, s.auto_update).into(),
+    ];
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    out.push(Entry::submenu(Icon::Glyph(UPDATES), t.menu_updates, updates).value(version).into());
+    out.push(Item::Separator);
+    out.push(Entry::new(CMD_ABOUT, Icon::Glyph(INFO), fill(t.menu_about, &[("version", version)])).into());
+    out.push(Entry::new(CMD_QUIT, Icon::Glyph(QUIT), t.menu_quit).into());
+    out
+}
+
+/// Shows the menu at the cursor and runs the chosen commands.
 pub fn show() {
-    let Some((main, lines, wake, settings, present)) = with_app(|a| {
+    let Some((main, hinst, dpi, wake)) = with_app(|a| {
         a.hide_card();
-        let present: Vec<String> = a.shared.lock().unwrap().items.iter().flatten().map(|l| l.key.clone()).collect();
-        (a.main, a.detail_lines(), a.wake.clone(), a.settings.clone(), present)
+        (a.main, a.hinst, a.dpi(), a.wake.clone())
     }) else {
         return;
     };
-    let t = tr();
-    unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
-        for line in &lines {
-            append(menu, MF_STRING | MF_GRAYED, 0, line);
-        }
-        append(menu, MF_SEPARATOR, 0, "");
-        append(menu, MF_STRING, CMD_WEB, t.menu_web);
-        append(menu, MF_STRING, CMD_REFRESH, t.menu_refresh);
-        if let Ok(sub) = CreatePopupMenu() {
-            for (i, m) in INTERVALS.iter().enumerate() {
-                let label = if *m == 1 { t.one_minute.to_owned() } else { fill(t.minutes, &[("n", &m.to_string())]) };
-                append(sub, checked(*m == settings.interval), CMD_INTERVAL_FIRST + i, &label);
-            }
-            append_sub(menu, MENU_ITEM_FLAGS(0), sub, t.menu_interval);
-        }
-        append(menu, MF_SEPARATOR, 0, "");
-
-        // One submenu per limit: shown on the strip, red level, notifications.
-        for (i, (key, prefs)) in settings.limits.iter().enumerate() {
-            if !matches!(*key, SESSION | WEEK) && !present.iter().any(|k| k == key) {
-                continue;
-            }
-            let Ok(sub) = CreatePopupMenu() else { continue };
-            let id = |item: usize| CMD_LIMIT_BASE + i * CMD_LIMIT_STRIDE + item;
-            append(sub, checked(prefs.show), id(LIMIT_SHOW), t.menu_show);
-            if let Ok(levels) = CreatePopupMenu() {
-                for (j, v) in RED_LEVELS.iter().enumerate() {
-                    let def = if *v == DEFAULT_RED { t.default_suffix } else { "" };
-                    append(levels, checked(*v == prefs.red), id(LIMIT_RED + j), &format!("{v}%{def}"));
-                }
-                append_sub(sub, MENU_ITEM_FLAGS(0), levels, &fill(t.menu_red_from, &[("pct", &prefs.red.to_string())]));
-            }
-            if let Ok(levels) = CreatePopupMenu() {
-                for (j, v) in WARN_LEVELS.iter().enumerate() {
-                    let label = match *v {
-                        0 => t.never.to_owned(),
-                        v if v == DEFAULT_WARN => format!("{v}%{}", t.default_suffix),
-                        v => format!("{v}%"),
-                    };
-                    append(levels, checked(*v == prefs.warn), id(LIMIT_WARN + j), &label);
-                }
-                let label = if prefs.warn == 0 {
-                    t.menu_warn_never.to_owned()
-                } else {
-                    fill(t.menu_warn_at, &[("pct", &prefs.warn.to_string())])
-                };
-                append_sub(sub, MENU_ITEM_FLAGS(0), levels, &label);
-            }
-            append(sub, checked(prefs.notify_reset), id(LIMIT_RESET), t.menu_notify_reset);
-            append_sub(menu, MENU_ITEM_FLAGS(0), sub, label(key));
-        }
-        append(menu, MF_SEPARATOR, 0, "");
-
-        // Look and place of the strip.
-        append(menu, checked(settings.tray_icon), CMD_TRAY_ICON, t.menu_tray_icon);
-        // These only change the strip, which icon mode hides.
-        let strip_only = if settings.tray_icon { MF_GRAYED } else { MENU_ITEM_FLAGS(0) };
-        append(menu, checked(settings.red_icon) | strip_only, CMD_RED_ICON, t.menu_red_icon);
-        if let Ok(sub) = CreatePopupMenu() {
-            let c = settings.icon_color;
-            append(sub, checked(c == IconColor::Taskbar), CMD_COLOR_TASKBAR, t.color_taskbar);
-            append(sub, checked(c == IconColor::Claude), CMD_COLOR_CLAUDE, t.color_claude);
-            append(sub, MF_SEPARATOR, 0, "");
-            let mut preset = false;
-            for (j, (rgb, name)) in COLOR_PRESETS.iter().zip(t.color_presets).enumerate() {
-                let on = c == IconColor::Rgb(*rgb);
-                preset |= on;
-                append(sub, checked(on), CMD_COLOR_PRESET + j, name);
-            }
-            append(sub, MF_SEPARATOR, 0, "");
-            append(sub, checked(matches!(c, IconColor::Rgb(_)) && !preset), CMD_COLOR_CUSTOM, t.color_custom);
-            append_sub(menu, strip_only, sub, t.menu_icon_color);
-        }
-        append(menu, checked(settings.background) | strip_only, CMD_BACKGROUND, t.menu_background);
-        if let Ok(sub) = CreatePopupMenu() {
-            let x = settings.offset_x;
-            let left = |px: i32| fill(t.px_left, &[("px", &px.to_string())]);
-            for (j, px) in POSITION_OFFSETS.iter().enumerate() {
-                let label = if *px == 0 { t.position_default.to_owned() } else { left(*px) };
-                append(sub, checked(*px == x), CMD_POS_FIRST + j, &label);
-            }
-            if !POSITION_OFFSETS.contains(&x) {
-                append(sub, MF_STRING | MF_CHECKED | MF_GRAYED, 0, &fill(t.custom, &[("value", &left(x))]));
-            }
-            append(sub, MF_SEPARATOR, 0, "");
-            append(sub, enabled(x < POSITION_MAX), CMD_POS_LEFT, t.move_left);
-            append(sub, enabled(x > 0), CMD_POS_RIGHT, t.move_right);
-            append_sub(menu, strip_only, sub, t.menu_position);
-        }
-        if let Ok(sub) = CreatePopupMenu() {
-            let y = settings.offset_y;
-            let shift = |px: i32| match px {
-                0 => t.centered.to_owned(),
-                p if p < 0 => fill(t.px_up, &[("px", &(-p).to_string())]),
-                p => fill(t.px_down, &[("px", &p.to_string())]),
-            };
-            for (j, px) in HEIGHT_OFFSETS.iter().enumerate() {
-                append(sub, checked(*px == y), CMD_HEIGHT_FIRST + j, &shift(*px));
-            }
-            if !HEIGHT_OFFSETS.contains(&y) {
-                append(sub, MF_STRING | MF_CHECKED | MF_GRAYED, 0, &fill(t.custom, &[("value", &shift(y))]));
-            }
-            append(sub, MF_SEPARATOR, 0, "");
-            append(sub, enabled(y > -HEIGHT_MAX), CMD_HEIGHT_UP, t.move_up);
-            append(sub, enabled(y < HEIGHT_MAX), CMD_HEIGHT_DOWN, t.move_down);
-            append_sub(menu, strip_only, sub, t.menu_height);
-        }
-        append(menu, MF_SEPARATOR, 0, "");
-        let folders = config_folders(settings.config_dir.as_ref());
-        if let Ok(sub) = CreatePopupMenu() {
-            let default = fill(t.config_default, &[("path", &tilde(&default_config_dir()))]);
-            append(sub, checked(settings.config_dir.is_none()), CMD_CONFIG_DEFAULT, &default);
-            for (j, dir) in folders.iter().enumerate() {
-                let on = settings.config_dir.as_ref().is_some_and(|c| same_path(c, dir));
-                append(sub, checked(on), CMD_CONFIG_FIRST + j, &tilde(dir));
-            }
-            append(sub, MF_SEPARATOR, 0, "");
-            append(sub, MF_STRING, CMD_CONFIG_CHOOSE, t.config_choose);
-            append_sub(menu, MENU_ITEM_FLAGS(0), sub, t.menu_config_dir);
-        }
-        if let Ok(sub) = CreatePopupMenu() {
-            append(sub, checked(settings.language.is_none()), CMD_LANG_AUTO, t.language_auto);
-            append(sub, MF_SEPARATOR, 0, "");
-            for (j, l) in Lang::ALL.iter().enumerate() {
-                append(sub, checked(settings.language == Some(*l)), CMD_LANG_FIRST + j, l.native_name());
-            }
-            append_sub(menu, MENU_ITEM_FLAGS(0), sub, t.menu_language);
-        }
-        append(menu, MF_STRING, CMD_LOGIN, t.menu_sign_in);
-        append(menu, checked(autostart_enabled()), CMD_AUTOSTART, t.menu_autostart);
-        append(menu, checked(settings.auto_update), CMD_AUTO_UPDATE, t.menu_auto_update);
-        append(menu, MF_STRING, CMD_CLEAR, t.menu_clear_history);
-        let about = fill(t.menu_about, &[("version", concat!("v", env!("CARGO_PKG_VERSION")))]);
-        append(menu, MF_STRING, CMD_ABOUT, &about);
-        append(menu, MF_STRING, CMD_QUIT, t.menu_quit);
-
-        let pt = cursor_pos();
-        let _ = SetForegroundWindow(main);
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, None, main, None);
-        let _ = PostMessageW(Some(main), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-        run(cmd.0 as usize, main, &wake, &folders);
+    let items = || facts().map(|f| build(&f)).unwrap_or_default();
+    let command = |id: usize| {
+        let folders = facts().map(|f| f.folders).unwrap_or_default();
+        run(id, main, &wake, &folders);
+    };
+    if let Some(id) = popup::track(hinst, dpi, cursor_pos(), &items, &mut |id| command(id)) {
+        command(id);
     }
 }
 
@@ -355,10 +435,9 @@ fn run(cmd: usize, main: HWND, wake: &Sender<()>, folders: &[PathBuf]) {
                 change_settings(|s| s.icon_color = IconColor::Rgb(c));
             }
         }
-        CMD_POS_LEFT => change_settings(|s| s.offset_x = (s.offset_x + 10).min(POSITION_MAX)),
-        CMD_POS_RIGHT => change_settings(|s| s.offset_x = (s.offset_x - 10).max(0)),
-        CMD_HEIGHT_UP => change_settings(|s| s.offset_y = (s.offset_y - 10).max(-HEIGHT_MAX)),
-        CMD_HEIGHT_DOWN => change_settings(|s| s.offset_y = (s.offset_y + 10).min(HEIGHT_MAX)),
+        CMD_CHECK_UPDATES => crate::update::check_now(),
+        CMD_SEPARATE => change_settings(|s| s.separate = !s.separate),
+        CMD_RESET_POSITION => change_settings(|s| s.reset_places(None)),
         CMD_LANG_AUTO => change_settings(|s| s.language = None),
         CMD_CONFIG_DEFAULT => set_config_dir(None, wake),
         CMD_CONFIG_CHOOSE => {
@@ -372,10 +451,11 @@ fn run(cmd: usize, main: HWND, wake: &Sender<()>, folders: &[PathBuf]) {
         _ => {
             if let Some(j) = in_range(CMD_COLOR_PRESET, COLOR_PRESETS.len()) {
                 change_settings(|s| s.icon_color = IconColor::Rgb(COLOR_PRESETS[j]));
-            } else if let Some(j) = in_range(CMD_POS_FIRST, POSITION_OFFSETS.len()) {
-                change_settings(|s| s.offset_x = POSITION_OFFSETS[j]);
-            } else if let Some(j) = in_range(CMD_HEIGHT_FIRST, HEIGHT_OFFSETS.len()) {
-                change_settings(|s| s.offset_y = HEIGHT_OFFSETS[j]);
+            } else if let Some(j) = in_range(CMD_SIDE_FIRST, SIDES.len()) {
+                // The choice for all widgets replaces the ones made for each.
+                change_settings(|s| s.reset_places(Some(SIDES[j])));
+            } else if let Some(j) = in_range(CMD_STYLE_FIRST, UsageStyle::ALL.len()) {
+                change_settings(|s| s.style = UsageStyle::ALL[j]);
             } else if let Some(j) = in_range(CMD_INTERVAL_FIRST, INTERVALS.len()) {
                 change_settings(|s| s.interval = INTERVALS[j]);
             } else if let Some(j) = in_range(CMD_CONFIG_FIRST, folders.len()) {
@@ -389,6 +469,9 @@ fn run(cmd: usize, main: HWND, wake: &Sender<()>, folders: &[PathBuf]) {
                     match item {
                         LIMIT_SHOW => p.show = !p.show,
                         LIMIT_RESET => p.notify_reset = !p.notify_reset,
+                        x if (LIMIT_SIDE..LIMIT_SIDE + SIDES.len()).contains(&x) => {
+                            (p.side, p.offset) = (Some(SIDES[x - LIMIT_SIDE]), 0);
+                        }
                         x if (LIMIT_RED..LIMIT_RED + RED_LEVELS.len()).contains(&x) => p.red = RED_LEVELS[x - LIMIT_RED],
                         x if (LIMIT_WARN..LIMIT_WARN + WARN_LEVELS.len()).contains(&x) => p.warn = WARN_LEVELS[x - LIMIT_WARN],
                         _ => {}

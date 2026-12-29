@@ -14,9 +14,10 @@ use windows::core::w;
 use crate::api::{SESSION, SESSION_SECS, WEEK, WEEK_SECS, find_limit};
 use crate::app::{App, CARD_CLASS, CARD_TIMER, cursor_pos};
 use crate::chart::{self, Forecast};
-use crate::gfx::{Font, ORANGE, Surface, blend, glyph, level_color, light_taskbar, low_color, premul, round_rect_cov, theme};
+use crate::gfx::{Font, ORANGE, Surface, glyph, level_color, light_taskbar, low_color, theme};
 use crate::history::Sample;
 use crate::i18n::{fill, tr};
+use crate::popup;
 use crate::time::{day_month, hm, now_unix, parse_iso_unix, unix_to_local, weekday, when};
 use crate::util::log;
 
@@ -44,6 +45,10 @@ fn inside(r: &RECT, p: POINT) -> bool {
 
 impl App {
     pub fn show_card(&mut self) {
+        // It would cover the menu, which opens at the same place.
+        if popup::is_open() {
+            return;
+        }
         unsafe {
             if self.card.is_invalid() || !IsWindow(Some(self.card)).as_bool() {
                 match CreateWindowExW(
@@ -319,26 +324,7 @@ impl App {
             surface.text(small.0, pad, y, &fill(tr().error, &[("error", e)]), low_color(th.light));
         }
 
-        // GDI zeroes alpha where it draws: make the card opaque, with rounded corners and a 1px border.
-        let radius = 8.0 * scale;
-        let rect = (0.0, 0.0, w as f32, h as f32);
-        let inner_rect = (1.0, 1.0, w as f32 - 2.0, h as f32 - 2.0);
-        let c = surface.canvas();
-        for py in 0..h {
-            for qx in 0..w {
-                let i = (py * w + qx) as usize;
-                let outer = round_rect_cov(qx, py, rect, radius);
-                let within = round_rect_cov(qx, py, inner_rect, radius - 1.0);
-                let p = c.px[i];
-                let mut rgb = (p[2], p[1], p[0]);
-                if within < 1.0 {
-                    let mut q = [p[0], p[1], p[2], 255];
-                    blend(&mut q, th.border, 1.0 - within);
-                    rgb = (q[2], q[1], q[0]);
-                }
-                c.px[i] = premul(rgb, (outer * 255.0) as u8);
-            }
-        }
+        surface.finish_panel(8.0 * scale, th.border);
         Some(surface)
     }
 }

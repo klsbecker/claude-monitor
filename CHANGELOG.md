@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
 ### Added
 
 - Hold Ctrl and drag a widget to put it anywhere on the taskbar. **Back to the default position** undoes it.
@@ -50,6 +52,7 @@ First public release.
 - `--demo` mode with made-up data.
 - Migration of settings, autostart and history from the earlier private build ("ClaudeUsage").
 
-[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/klsbecker/claude-monitor/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/klsbecker/claude-monitor/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/klsbecker/claude-monitor/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/klsbecker/claude-monitor/releases/tag/v1.0.0

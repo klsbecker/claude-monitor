@@ -214,7 +214,7 @@ impl App {
                 .filter(|r| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
                 .unwrap_or(RECT { left: p.x, top: p.y, right: p.x + 1, bottom: p.y + 1 });
         } else {
-            let _ = unsafe { GetWindowRect(self.strip, &mut r) };
+            let _ = unsafe { GetWindowRect(self.hovered, &mut r) };
         }
         r
     }

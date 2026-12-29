@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hold Ctrl and drag a widget to put it anywhere on the taskbar. **Back to the default position** undoes it.
+- **Separate widgets**: the session and the week each get their own widget, on the left or on the right of the
+  taskbar.
+- **Show usage as** a number, a circle that fills up, or both.
+- **Check for updates…** in the menu checks right away and offers to install a newer version.
+
+### Changed
+
+- New menu in the Windows 11 style: usage bars at the top, icons, switches, light and dark themes, and options
+  grouped into Taskbar, Appearance, Settings and Updates. It stays open while options are switched.
+
+### Removed
+
+- The menu's position and height lists in pixels, replaced by dragging. A position already chosen is kept.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

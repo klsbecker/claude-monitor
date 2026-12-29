@@ -301,6 +301,11 @@ pub struct Canvas<'a> {
     pub h: i32,
 }
 
+/// How far around the circle, clockwise from the top (0 to 1), the direction (`dx`, `dy`) points.
+fn ring_position(dx: f32, dy: f32) -> f32 {
+    (dx.atan2(-dy) / std::f32::consts::TAU).rem_euclid(1.0)
+}
+
 impl Canvas<'_> {
     fn at(&mut self, x: i32, y: i32) -> Option<&mut [u8; 4]> {
         if x < 0 || y < 0 || x >= self.w || y >= self.h {
@@ -328,6 +333,31 @@ impl Canvas<'_> {
                     && let Some(p) = self.at(x0 + x, y0 + y)
                 {
                     *p = over(*p, premul(color, a));
+                }
+            }
+        }
+    }
+
+    /// A progress ring in the `d` px square at (`x0`, `y0`), filled clockwise from the top up to `fraction`,
+    /// over transparent-capable (premultiplied) pixels.
+    pub fn ring(&mut self, (x0, y0): (i32, i32), d: i32, width: f32, fraction: f32, color: Rgb, track: (Rgb, u8)) {
+        const SAMPLES: i32 = 4;
+        let r = d as f32 / 2.0;
+        for y in 0..d {
+            for x in 0..d {
+                let (mut filled, mut rest) = (0, 0);
+                for i in 0..SAMPLES * SAMPLES {
+                    let sub = |n: i32| (n as f32 + 0.5) / SAMPLES as f32;
+                    let (dx, dy) = (x as f32 + sub(i % SAMPLES) - r, y as f32 + sub(i / SAMPLES) - r);
+                    if !(r - width..=r).contains(&dx.hypot(dy)) {
+                        continue;
+                    }
+                    if ring_position(dx, dy) < fraction { filled += 1 } else { rest += 1 }
+                }
+                if let Some(p) = self.at(x0 + x, y0 + y) {
+                    let part = |n: i32, alpha: u8| (n * alpha as i32 / (SAMPLES * SAMPLES)) as u8;
+                    *p = over(*p, premul(track.0, part(rest, track.1)));
+                    *p = over(*p, premul(color, part(filled, 255)));
                 }
             }
         }
@@ -432,6 +462,26 @@ impl Surface {
         sz
     }
 
+    /// Makes a drawn panel opaque (GDI zeroes alpha where it draws), with rounded corners and a 1 px border.
+    pub fn finish_panel(&mut self, radius: f32, border: Rgb) {
+        let (w, h) = (self.w, self.h);
+        let rect = (0.0, 0.0, w as f32, h as f32);
+        let inner = (1.0, 1.0, w as f32 - 2.0, h as f32 - 2.0);
+        let c = self.canvas();
+        for y in 0..h {
+            for x in 0..w {
+                let p = &mut c.px[(y * w + x) as usize];
+                let outer = round_rect_cov(x, y, rect, radius);
+                let within = round_rect_cov(x, y, inner, radius - 1.0);
+                let mut q = [p[0], p[1], p[2], 255];
+                if within < 1.0 {
+                    blend(&mut q, border, 1.0 - within);
+                }
+                *p = premul((q[2], q[1], q[0]), (outer * 255.0) as u8);
+            }
+        }
+    }
+
     /// Shows the DIB on a layered window; `at` positions a top-level window.
     pub fn present(&self, hwnd: HWND, at: Option<POINT>) {
         let size = SIZE { cx: self.w, cy: self.h };
@@ -511,6 +561,11 @@ impl Font {
         Font::new(px, weight, "Segoe UI Variable Text", "Segoe UI")
     }
 
+    /// The Windows icon font (Windows 11's, or the one of Windows 10).
+    pub fn icons(px: i32) -> Font {
+        Font::new(px, 400, "Segoe Fluent Icons", "Segoe MDL2 Assets")
+    }
+
     pub fn display(px: i32, weight: i32) -> Font {
         Font::new(px, weight, "Segoe UI Variable Display", "Segoe UI")
     }
@@ -532,6 +587,13 @@ mod tests {
     fn premultiplied_over_is_opaque_for_opaque_source() {
         assert_eq!(over([10, 20, 30, 40], premul((255, 0, 0), 255)), [0, 0, 255, 255]);
         assert_eq!(over([10, 20, 30, 40], [0, 0, 0, 0]), [10, 20, 30, 40]);
+    }
+
+    #[test]
+    fn ring_goes_clockwise_from_the_top() {
+        for (dx, dy, expected) in [(0.0, -1.0, 0.0), (1.0, 0.0, 0.25), (0.0, 1.0, 0.5), (-1.0, 0.0, 0.75)] {
+            assert!((ring_position(dx, dy) - expected).abs() < 1e-6);
+        }
     }
 
     #[test]
